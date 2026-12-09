@@ -13,10 +13,10 @@ Local builds need none of this. `./build-app.sh` works without configuration; a 
 | `Porto.dmg` | people |
 | `Porto-<build>.zip` | updaters: the stapled app, archived with `ditto` |
 | `update.json` | Porto 1.1 and later: `version`, `build`, `url`, `sha256`, `size`, `minimumSystemVersion`, `notes` |
-| `appcast.xml` | Porto 1.0, which updates through Sparkle (see below) |
+| `appcast.xml` | Porto 1.0, which updates through Sparkle: always `legacy/appcast.xml`, unchanged (see below) |
 | `release-notes.md` | the text of the GitHub release |
 
-`update.json` and `appcast.xml` are read from `releases/latest/download/`. The archive's address inside both is its own release's, `releases/download/v<version>/Porto-<build>.zip`, so older archives stay valid.
+`update.json` and `appcast.xml` are read from `releases/latest/download/`. The archive's address in `update.json` is its own release's, `releases/download/v<version>/Porto-<build>.zip`, so older archives stay valid.
 
 ## What Porto checks
 
@@ -42,7 +42,7 @@ cp release.env.example release.env
 
 In `release.env` (gitignored), set:
 
-- `SPARKLE_PUBLIC_KEY`: the Ed25519 public key Porto 1.0 shipped with. Its private key stays in the login Keychain (or `SPARKLE_PRIVATE_KEY_FILE` in CI).
+- `SPARKLE_PUBLIC_KEY`: the Ed25519 public key Porto 1.0 shipped with (public, not a secret; see below).
 - `PORTO_REPOSITORY`, `PORTO_WEBSITE`: links for About, feedback and the tip jar (`<website>/tip`)
 - `CODE_SIGN_IDENTITY` and `NOTARYTOOL_PROFILE`: the Developer ID Application identity and a profile saved with `xcrun notarytool store-credentials`. In CI, use `NOTARY_API_KEY_PATH`, `NOTARY_API_KEY_ID` and `NOTARY_API_ISSUER_ID` instead.
 - `PORTO_UPDATE_FEED`: only for a fork; the source Info.plist already names Porto's releases.
@@ -56,22 +56,24 @@ In `release.env` (gitignored), set:
    ./release.sh 1.1.0 2
    ```
 
-   The script validates the settings (`scripts/configure.py`), builds and signs the app, notarizes and staples the app and the disk image, and refuses to go on unless Gatekeeper sees both as notarized (`spctl`, `stapler validate`). It then writes the archive, `update.json` and the appcast, and runs the guard below. It publishes nothing.
+   The script validates the settings (`scripts/configure.py`), builds and signs the app, notarizes and staples the app and the disk image, and refuses to go on unless Gatekeeper sees both as notarized (`spctl`, `stapler validate`). It then writes the archive and `update.json`, copies in `legacy/appcast.xml`, and runs the guard below. It publishes nothing.
 3. Publish it:
 
    ```bash
    ./publish.sh
    ```
 
-   Right before `gh release create`, `scripts/release-guard.sh` checks the files themselves: every Porto in the release (in the archive, in the disk image) is signed by team `7WL33ZY7R2` as `com.porto.app`, notarized, stapled, and the version and build `update.json` names; the archive is the size and SHA-256 `update.json` gives, at the address it gives; the disk image is notarized; and the appcast points at the same archive with a valid signature. `./publish.sh --check` runs the guard alone.
+   Right before `gh release create`, `scripts/release-guard.sh` checks the files themselves: every Porto in the release (in the archive, in the disk image) is signed by team `7WL33ZY7R2` as `com.porto.app`, notarized, stapled, and the version and build `update.json` names; the archive is the size and SHA-256 `update.json` gives, at the address it gives; the disk image is notarized; and the appcast is `legacy/appcast.xml` byte for byte, its signature good for 1.0's public key, with the archive it names downloaded and checked against its signature. `./publish.sh --check` runs the guard alone.
 
 `./release.sh --skip-notarize <version> <build>` makes a build to try on this Mac. It is marked `NOT-FOR-RELEASE` and the guard refuses it.
 
 ## Copies of Porto 1.0
 
-Porto 1.0 updates through Sparkle from `releases/latest/download/appcast.xml`, and that is the only way those copies can reach a newer version. So every release still carries an appcast (`scripts/legacy-appcast.sh`): the same archive, with an EdDSA signature on the archive and on the feed, made with the key 1.0 shipped with and checked against its public key (`scripts/verify-update-signature.swift`). Sparkle's `sign_update` and `generate_appcast` come from its 2.10.0 release, fetched into `.build/sparkle-tools` and used only if the download has the pinned SHA-256 (`scripts/sparkle-tools.sh`).
+Porto 1.0 updates through Sparkle from `releases/latest/download/appcast.xml`, and that is the only way those copies can reach a newer version. That appcast was made once, for 1.1.0, and signed then with the EdDSA key 1.0 shipped with: `legacy/appcast.xml`. Every release carries it unchanged, so a copy of 1.0 always goes to 1.1.0, and Porto's own updater takes it from there to the latest. No key is used to make a release, and none needs to be kept.
 
-Porto itself no longer contains Sparkle. One key of it stays in Info.plist: `SUPublicEDKey`. Sparkle refuses an update whose app no longer names a public key, so without it copies of 1.0 could never update. Back up the private key; copies of 1.0 only accept updates signed with it.
+Porto itself no longer contains Sparkle. `SUPublicEDKey` stays in Info.plist because 1.1.0 needed it (Sparkle refuses an update whose app no longer names a public key); later versions are never installed by Sparkle and only carry it along.
+
+`scripts/legacy-appcast.sh` and `scripts/sparkle-tools.sh` make and check a new signed appcast. Releases don't use them; they would only matter to send copies of 1.0 somewhere other than 1.1.0, which needs the private key.
 
 ## Trying an update
 

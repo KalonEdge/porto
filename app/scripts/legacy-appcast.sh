@@ -4,6 +4,7 @@
 # the same archive the new updater does, checked their way: an EdDSA signature
 # on the archive and on the feed, made with the key 1.0 shipped with. From
 # 1.1.0 on Porto updates itself (UPDATES.md) and never reads this file.
+# Releases don't run this: they carry legacy/appcast.xml, made with it once.
 #
 #   scripts/legacy-appcast.sh <Porto-<build>.zip> <download URL prefix> <appcast.xml to write>
 #

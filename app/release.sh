@@ -6,7 +6,7 @@
 #   Porto.dmg            for people
 #   Porto-<build>.zip    what updaters download
 #   update.json          what Porto reads: version, build, the zip's address, size and SHA-256, and the notes
-#   appcast.xml          the same zip for copies of Porto 1.0, which update through Sparkle
+#   appcast.xml          legacy/appcast.xml, unchanged: takes copies of Porto 1.0 to 1.1.0
 #   release-notes.md     the text of the GitHub release
 #
 #   ./release.sh <version> <build>                    e.g. ./release.sh 1.1.0 2
@@ -143,8 +143,10 @@ with open(out, "w", encoding="utf-8") as file:
     file.write("\n")
 PY
 
-# The same archive for copies of Porto 1.0.
-scripts/legacy-appcast.sh "${OUT}/${ARCHIVE}" "${DOWNLOADS}" "${OUT}/appcast.xml"
+# Copies of Porto 1.0 read appcast.xml from the latest release. Every release
+# carries the same signed one, which takes them to 1.1.0; from there Porto's
+# own updater brings them up to date. It is copied as is: no key is needed.
+cp legacy/appcast.xml "${OUT}/appcast.xml"
 
 {
     printf '%s\n\n' "${NOTES}"

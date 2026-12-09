@@ -13,7 +13,8 @@
 # notarized, carry its ticket, and be the version and build update.json names.
 # The archive must be the size and SHA-256 update.json gives, at the address
 # it gives. The disk image must be notarized itself. The appcast for copies of
-# Porto 1.0 must point at the same archive, signed with the key 1.0 shipped with.
+# Porto 1.0 must be legacy/appcast.xml, its signatures still good for the key
+# 1.0 shipped with.
 #
 # Uploads nothing and changes nothing. Exit 0: publishable. Exit 1: every reason, one per line.
 set -uo pipefail
@@ -119,8 +120,15 @@ else
     no "Porto.dmg is missing"
 fi
 
-# The appcast for copies of Porto 1.0: this archive, this build, signed with their key.
-if [[ -f "${OUT}/appcast.xml" && -f "${ARCHIVE}" ]]; then
+# The appcast for copies of Porto 1.0. Every release carries the same signed
+# one (legacy/appcast.xml): it takes 1.0 to the release it names, and Porto's
+# own updater does the rest. Its signatures are checked with 1.0's public key,
+# and the archive it names is fetched and checked as 1.0 would check it.
+if [[ ! -f "${OUT}/appcast.xml" ]]; then
+    no "appcast.xml is missing (copies of Porto 1.0 update from it)"
+elif ! cmp -s "${OUT}/appcast.xml" "${ROOT}/legacy/appcast.xml"; then
+    no "appcast.xml is not legacy/appcast.xml as committed"
+else
     ITEM="$(python3 -I - "${OUT}/appcast.xml" <<'PY' 2>/dev/null
 import sys
 import xml.etree.ElementTree as ET
@@ -129,25 +137,33 @@ items = ET.parse(sys.argv[1]).getroot().findall("./channel/item")
 if len(items) != 1:
     sys.exit(1)
 enclosure = items[0].find("enclosure")
-print(items[0].findtext(S + "version"), items[0].findtext(S + "shortVersionString"), enclosure.get("url"), enclosure.get("length"),
-      enclosure.get(S + "edSignature"), sep="\n")
+print(items[0].findtext(S + "version"), enclosure.get("url"), enclosure.get("length"), enclosure.get(S + "edSignature"), sep="\n")
 PY
 )"
-    if [[ -n "${ITEM}" ]]; then
-        { read -r FEED_BUILD; read -r FEED_VERSION; read -r FEED_URL; read -r FEED_LENGTH; read -r FEED_SIGNATURE; } <<< "${ITEM}"
-        [[ "${FEED_BUILD}" == "${BUILD}" && "${FEED_VERSION}" == "${VERSION}" ]] \
-            || no "appcast.xml offers ${FEED_VERSION} (${FEED_BUILD}), update.json says ${VERSION} (${BUILD})"
-        [[ "${FEED_URL}" == "${ADDRESS}" ]] || no "appcast.xml points at '${FEED_URL}', not at ${ADDRESS}"
-        [[ "${FEED_LENGTH}" == "$(field size)" ]] || no "appcast.xml gives another size for ${NAME} than update.json"
-        swift "${ROOT}/scripts/verify-update-signature.swift" "${LEGACY_KEY}" "${ARCHIVE}" "${FEED_SIGNATURE}" >/dev/null 2>&1 \
-            || no "the signature appcast.xml gives for ${NAME} is not from the key Porto 1.0 shipped with"
+    if [[ -z "${ITEM}" ]]; then
+        no "appcast.xml does not describe exactly one update"
+    else
+        { read -r FEED_BUILD; read -r FEED_URL; read -r FEED_LENGTH; read -r FEED_SIGNATURE; } <<< "${ITEM}"
         swift "${ROOT}/scripts/verify-update-signature.swift" --feed "${LEGACY_KEY}" "${OUT}/appcast.xml" >/dev/null 2>&1 \
             || no "appcast.xml itself is not signed with the key Porto 1.0 shipped with"
-    else
-        no "appcast.xml does not describe exactly one update"
+        [[ "${FEED_BUILD}" =~ ^[0-9]+$ && "${FEED_BUILD}" -gt 1 && "${FEED_BUILD}" -le "${BUILD}" ]] \
+            || no "appcast.xml offers build ${FEED_BUILD}, which isn't between 1.0 and this release"
+        BRIDGE=""
+        if [[ "${FEED_URL}" == "${ADDRESS}" ]]; then
+            BRIDGE="${ARCHIVE}"
+        elif [[ "${FEED_URL}" == "https://github.com/${REPOSITORY}/releases/download/v"*"/Porto-${FEED_BUILD}.zip" ]]; then
+            BRIDGE="${WORK}/bridge.zip"
+            curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --output "${BRIDGE}" "${FEED_URL}" 2>/dev/null \
+                || no "the archive appcast.xml names can't be downloaded: ${FEED_URL}"
+        else
+            no "appcast.xml points at '${FEED_URL}', not at a Porto archive among ${REPOSITORY}'s releases"
+        fi
+        if [[ -n "${BRIDGE}" && -f "${BRIDGE}" ]]; then
+            [[ "$(stat -f %z "${BRIDGE}")" == "${FEED_LENGTH}" ]] || no "${FEED_URL} isn't the size appcast.xml gives"
+            swift "${ROOT}/scripts/verify-update-signature.swift" "${LEGACY_KEY}" "${BRIDGE}" "${FEED_SIGNATURE}" >/dev/null 2>&1 \
+                || no "${FEED_URL} doesn't match the signature appcast.xml gives for it"
+        fi
     fi
-elif [[ ! -f "${OUT}/appcast.xml" ]]; then
-    no "appcast.xml is missing (copies of Porto 1.0 update from it)"
 fi
 
 [[ -f "${OUT}/release-notes.md" ]] || no "release-notes.md is missing"

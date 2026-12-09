@@ -1,0 +1,19 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Porto</title>
+        <item>
+            <title>1.1.0</title>
+            <pubDate>Wed, 09 Dec 2026 12:47:17 +0000</pubDate>
+            <sparkle:version>2</sparkle:version>
+            <sparkle:shortVersionString>1.1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/KalonEdge/porto/releases/download/v1.1.0/Porto-2.zip" length="1971021" type="application/octet-stream" sparkle:edSignature="0w4eP5JNs7GGzT2ox6aUe6bb36YsoKjNHOMVlxb02Wz+yBdldOwLpa6dsuSoz4TT5fQsX/ybyomkacFNRfmVDw=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: oKu8HyTUgZwEy89xoX4vUoEYNP1f9lOL8oNtha12DjM+1bX6Ul5Lw/FwDW12zJpwl408pAINwYnj2AqE9lLICw==
+length: 1108
+-->
