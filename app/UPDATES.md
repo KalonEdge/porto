@@ -6,7 +6,7 @@ Local builds need none of this. `./build-app.sh` works without configuration; a 
 
 ## What a release is
 
-`./release.sh` leaves these in `.build/release`, and `./publish.sh` uploads the first four:
+`./release.sh` leaves these in `.build/dist`, and `./publish.sh` uploads the first four:
 
 | File | For |
 | --- | --- |

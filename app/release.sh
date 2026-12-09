@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prepares a release in .build/release: builds and signs the app, notarizes
+# Prepares a release in .build/dist: builds and signs the app, notarizes
 # and staples it, packages the disk image, and writes what updaters read.
 # Publishes nothing; ./publish.sh does that. See UPDATES.md.
 #
@@ -14,7 +14,7 @@
 #
 # A release is refused unless the app and the disk image are signed with the
 # Developer ID, notarized and stapled. A --skip-notarize build says so in
-# .build/release/NOT-FOR-RELEASE, and scripts/release-guard.sh, which
+# .build/dist/NOT-FOR-RELEASE, and scripts/release-guard.sh, which
 # publish.sh runs on the files themselves, refuses it.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -37,7 +37,7 @@ export CODE_SIGN_IDENTITY="${CODE_SIGN_IDENTITY:--}"
 
 TEAM="7WL33ZY7R2"
 REQUIREMENT="anchor apple generic and certificate leaf[subject.OU] = \"${TEAM}\" and identifier \"com.porto.app\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
-OUT=".build/release"
+OUT=".build/dist"
 APP=".build/Porto.app"
 ARCHIVE="Porto-${PORTO_BUILD}.zip"
 

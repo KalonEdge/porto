@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-OUT="${PORTO_RELEASE_DIR:-.build/release}"
+OUT="${PORTO_RELEASE_DIR:-.build/dist}"
 YES=0 CHECK=0
 for argument in "$@"; do
     case "${argument}" in

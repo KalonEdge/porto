@@ -5,7 +5,7 @@
 # not finish, cannot go out: the updater would refuse it on every Mac, and
 # Gatekeeper would refuse a fresh download.
 #
-#   scripts/release-guard.sh             checks .build/release
+#   scripts/release-guard.sh             checks .build/dist
 #   scripts/release-guard.sh <folder>    checks that folder
 #
 # Every Porto in the release (the one in the updater's archive, the one in the
@@ -18,7 +18,7 @@
 # Uploads nothing and changes nothing. Exit 0: publishable. Exit 1: every reason, one per line.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${1:-${ROOT}/.build/release}"
+OUT="${1:-${ROOT}/.build/dist}"
 TEAM="7WL33ZY7R2"
 BUNDLE="com.porto.app"
 # Where the release is published, and the key Porto 1.0 checks its updates with.
