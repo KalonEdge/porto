@@ -37,7 +37,12 @@ enum StatusItemMenu {
         let settings = ActionItem(L10n.text("Settings…"), action: openSettings)
         settings.keyEquivalent = ","
         menu.addItem(settings)
-        let updates = ActionItem(L10n.text("Check for Updates…")) { Updater.shared.checkForUpdates() }
+        // The answer is read in Settings, so that opens with it.
+        let updates = ActionItem(L10n.text("Check for Updates…")) {
+            SettingsRoute.shared.pane = .about
+            openSettings()
+            Updater.shared.checkForUpdates()
+        }
         updates.isEnabled = Updater.shared.canCheckForUpdates
         menu.addItem(updates)
 

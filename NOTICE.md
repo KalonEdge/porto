@@ -39,5 +39,4 @@ SOFTWARE.
 | Component | License | Where |
 | --- | --- | --- |
 | Geist and Geist Mono (Vercel) | SIL Open Font License 1.1 | `app/Resources/Fonts/OFL.txt`, `web/public/fonts/OFL.txt` |
-| Sparkle 2 | MIT | Bundled as `Sparkle.framework`; its license ships inside the framework |
 | Next.js, React, marked | MIT | `web/node_modules` |

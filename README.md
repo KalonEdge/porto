@@ -27,7 +27,7 @@ Build a signed app bundle and the website's disk image:
 cp .build/Porto.dmg ../web/public/Porto.dmg
 ```
 
-Releases with notarization and signed automatic updates: [`app/UPDATES.md`](app/UPDATES.md).
+Releases with notarization and automatic updates: [`app/UPDATES.md`](app/UPDATES.md).
 
 **How it works.** Every scan (every 2 seconds by default) reads the process table and each watched process's sockets straight from the kernel through `libproc`, so there's no `lsof` to spawn. Only processes on the watch list (node, bun, python3.12, ruby, …, editable in Settings) are inspected, within the port range you choose. Projects come from each server's working directory (package.json, git branch, framework), agent sessions from the process tree and the agents' session files, and memory is the full process tree's footprint, the way Activity Monitor counts it.
 

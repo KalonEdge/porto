@@ -1,23 +1,57 @@
 #!/bin/bash
-# Prepares a release locally: builds and signs the app, notarizes it when
-# credentials are set, packages the disk image, and signs the update archive
-# and appcast. Publishes nothing. See UPDATES.md.
+# Prepares a release in .build/release: builds and signs the app, notarizes
+# and staples it, packages the disk image, and writes what updaters read.
+# Publishes nothing; ./publish.sh does that. See UPDATES.md.
 #
-#   ./release.sh <version> <build>     e.g. ./release.sh 1.1 2
+#   Porto.dmg            for people
+#   Porto-<build>.zip    what updaters download
+#   update.json          what Porto reads: version, build, the zip's address, size and SHA-256, and the notes
+#   appcast.xml          the same zip for copies of Porto 1.0, which update through Sparkle
+#   release-notes.md     the text of the GitHub release
+#
+#   ./release.sh <version> <build>                    e.g. ./release.sh 1.1.0 2
+#   ./release.sh --skip-notarize <version> <build>    signed but not notarized, to try a build on this Mac
+#
+# A release is refused unless the app and the disk image are signed with the
+# Developer ID, notarized and stapled. A --skip-notarize build says so in
+# .build/release/NOT-FOR-RELEASE, and scripts/release-guard.sh, which
+# publish.sh runs on the files themselves, refuses it.
 set -euo pipefail
 cd "$(dirname "$0")"
 
+NOTARIZE=1
+if [[ "${1:-}" == "--skip-notarize" ]]; then
+    NOTARIZE=0
+    shift
+fi
 if [[ $# -ne 2 ]]; then
-    echo "Usage: $0 <version> <build>" >&2
+    echo "Usage: $0 [--skip-notarize] <version> <build>" >&2
     exit 1
 fi
 if [[ -f release.env ]]; then
     source release.env
 fi
 export PORTO_VERSION="$1" PORTO_BUILD="$2"
-export SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-}" SPARKLE_PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-}"
+export PORTO_UPDATE_FEED="${PORTO_UPDATE_FEED:-}" SPARKLE_PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-}"
 export CODE_SIGN_IDENTITY="${CODE_SIGN_IDENTITY:--}"
+
+TEAM="7WL33ZY7R2"
+REQUIREMENT="anchor apple generic and certificate leaf[subject.OU] = \"${TEAM}\" and identifier \"com.porto.app\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+OUT=".build/release"
+APP=".build/Porto.app"
+ARCHIVE="Porto-${PORTO_BUILD}.zip"
+
+# ---- Preflight: everything that can fail in a second fails before the build.
 REQUIRE_UPDATES=--release python3 scripts/configure.py Info.plist .build/Info.plist
+FEED="$(/usr/libexec/PlistBuddy -c 'Print :PortoUpdateFeed' .build/Info.plist)"
+# Each release's files keep their own address, so an older archive stays valid;
+# update.json and appcast.xml are read from the latest release.
+DOWNLOADS="${FEED%/latest/download/update.json}/download/v${PORTO_VERSION}"
+if [[ "${DOWNLOADS}" == "${FEED}/download/v${PORTO_VERSION}" ]]; then
+    echo "PortoUpdateFeed must end in /releases/latest/download/update.json" >&2
+    exit 1
+fi
+NOTES="$(python3 scripts/update-notes.py CHANGELOG.md "${PORTO_VERSION}")"
 
 # Notarize with a stored notarytool profile, or an App Store Connect API key (CI).
 NOTARY=()
@@ -30,31 +64,18 @@ elif [[ -n "${NOTARY_API_KEY_PATH:-}" ]]; then
     fi
     NOTARY=(--key "${NOTARY_API_KEY_PATH}" --key-id "${NOTARY_API_KEY_ID}" --issuer "${NOTARY_API_ISSUER_ID}")
 fi
-if [[ ${#NOTARY[@]} -gt 0 && "${CODE_SIGN_IDENTITY}" == "-" ]]; then
-    echo "Notarization needs CODE_SIGN_IDENTITY set to a Developer ID Application certificate." >&2
-    exit 1
+if [[ "${NOTARIZE}" == 1 ]]; then
+    if [[ "${CODE_SIGN_IDENTITY}" != "Developer ID Application:"*"(${TEAM})" ]]; then
+        echo "A release is signed with the Developer ID Application certificate of team ${TEAM} (CODE_SIGN_IDENTITY)." >&2
+        echo "To try a build on this Mac only: $0 --skip-notarize $*" >&2
+        exit 1
+    fi
+    if [[ ${#NOTARY[@]} -eq 0 ]]; then
+        echo "A release is notarized: set NOTARYTOOL_PROFILE, or NOTARY_API_KEY_PATH with its key and issuer ids." >&2
+        echo "To try a build on this Mac only: $0 --skip-notarize $*" >&2
+        exit 1
+    fi
 fi
-if [[ ${#NOTARY[@]} -eq 0 ]]; then
-    echo "warning: not notarizing. Gatekeeper will warn on first launch of a downloaded copy." >&2
-fi
-
-# Sparkle signs with the login Keychain key unless given an exported key file (CI).
-SPARKLE_KEY=()
-if [[ -n "${SPARKLE_PRIVATE_KEY_FILE:-}" ]]; then
-    SPARKLE_KEY=(--ed-key-file "${SPARKLE_PRIVATE_KEY_FILE}")
-fi
-
-UPDATES=".build/updates"
-ARCHIVE="Porto-${PORTO_BUILD}.zip"
-if [[ -e "${UPDATES}/${ARCHIVE}" ]]; then
-    echo "${UPDATES}/${ARCHIVE} exists. Every release needs a new, higher build number." >&2
-    exit 1
-fi
-
-./build-app.sh --release
-APP=".build/Porto.app"
-DMG=".build/Porto.dmg"
-TOOLS=".build/artifacts/sparkle/Sparkle/bin"
 
 notarize() {
     local result id status
@@ -65,38 +86,76 @@ notarize() {
         echo "Notarizing $1 ended with status ${status}." >&2
         exit 1
     fi
-    # Zips can't hold a ticket; the app inside is stapled by the caller.
-    if [[ "$1" != *.zip ]]; then
-        xcrun stapler staple "$1"
-        xcrun stapler validate "$1"
+}
+# Gatekeeper's own word that something is notarized, not just signed.
+notarized() {
+    local verdict
+    verdict="$(spctl --assess "${@:2}" -vv "$1" 2>&1)" || true
+    if ! grep -q "source=Notarized Developer ID" <<< "${verdict}"; then
+        echo "$1 is not notarized: ${verdict}" >&2
+        exit 1
     fi
 }
 
-if [[ ${#NOTARY[@]} -gt 0 ]]; then
+./build-app.sh --release
+rm -rf "${OUT}"
+mkdir -p "${OUT}"
+
+if [[ "${NOTARIZE}" == 1 ]]; then
+    codesign --verify --deep --strict -R="${REQUIREMENT}" "${APP}"
     ditto -c -k --sequesterRsrc --keepParent "${APP}" .build/notarize.zip
     notarize .build/notarize.zip
+    rm -f .build/notarize.zip
+    # A zip can't hold a ticket; the app does, so it opens offline too.
     xcrun stapler staple "${APP}"
-    spctl --assess --type execute --verbose=2 "${APP}"
+    xcrun stapler validate "${APP}"
+    notarized "${APP}" --type execute
+else
+    echo "made with --skip-notarize (not notarized): for this Mac only" > "${OUT}/NOT-FOR-RELEASE"
+    echo "warning: not notarizing. This build can't be published, and a released Porto won't update to it." >&2
 fi
 
-./make-dmg.sh "${APP}" "${DMG}"
-if [[ ${#NOTARY[@]} -gt 0 ]]; then
-    notarize "${DMG}"
-    spctl --assess --type open --context context:primary-signature --verbose=2 "${DMG}"
+./make-dmg.sh "${APP}" "${OUT}/Porto.dmg"
+if [[ "${NOTARIZE}" == 1 ]]; then
+    notarize "${OUT}/Porto.dmg"
+    xcrun stapler staple "${OUT}/Porto.dmg"
+    xcrun stapler validate "${OUT}/Porto.dmg"
+    notarized "${OUT}/Porto.dmg" --type open --context context:primary-signature
 fi
 
-# Sign into a staging copy and only replace .build/updates once everything worked.
-STAGING="$(mktemp -d .build/updates-staging.XXXXXX)"
-trap 'rm -rf "${STAGING}"' EXIT
-mkdir -p "${STAGING}/updates"
-if [[ -d "${UPDATES}" ]]; then
-    ditto "${UPDATES}" "${STAGING}/updates"
-fi
-ditto -c -k --sequesterRsrc --keepParent "${APP}" "${STAGING}/updates/${ARCHIVE}"
-SIGNATURE="$("${TOOLS}/sign_update" ${SPARKLE_KEY[@]+"${SPARKLE_KEY[@]}"} -p "${STAGING}/updates/${ARCHIVE}")"
-swift scripts/verify-update-signature.swift "${SPARKLE_PUBLIC_KEY}" "${STAGING}/updates/${ARCHIVE}" "${SIGNATURE}"
-"${TOOLS}/generate_appcast" ${SPARKLE_KEY[@]+"${SPARKLE_KEY[@]}"} --download-url-prefix "${SPARKLE_FEED_URL%/*}/" "${STAGING}/updates"
-ditto "${STAGING}/updates" "${UPDATES}"
+# The archive updaters download: the stapled app, exactly as it was checked.
+ditto -c -k --sequesterRsrc --keepParent "${APP}" "${OUT}/${ARCHIVE}"
+MINIMUM="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "${APP}/Contents/Info.plist")"
+NOTES="${NOTES}" python3 - "${OUT}/${ARCHIVE}" "${OUT}/update.json" "${PORTO_VERSION}" "${PORTO_BUILD}" "${MINIMUM}" "${DOWNLOADS}" <<'PY'
+import hashlib, json, os, sys
+archive, out, version, build, minimum, downloads = sys.argv[1:]
+manifest = {
+    "version": version,
+    "build": int(build),
+    "minimumSystemVersion": minimum,
+    "url": f"{downloads}/{os.path.basename(archive)}",
+    "sha256": hashlib.sha256(open(archive, "rb").read()).hexdigest(),
+    "size": os.path.getsize(archive),
+    "notes": os.environ["NOTES"],
+}
+with open(out, "w", encoding="utf-8") as file:
+    json.dump(manifest, file, indent=2, ensure_ascii=False)
+    file.write("\n")
+PY
 
-echo "Prepared ${UPDATES}/${ARCHIVE}, ${UPDATES}/appcast.xml and ${DMG}."
-echo "Publish ${UPDATES}/ at ${SPARKLE_FEED_URL%/*}/ and use ${DMG} as the website download."
+# The same archive for copies of Porto 1.0.
+scripts/legacy-appcast.sh "${OUT}/${ARCHIVE}" "${DOWNLOADS}" "${OUT}/appcast.xml"
+
+{
+    printf '%s\n\n' "${NOTES}"
+    printf '**Requirements:** macOS %s or later.\n\n' "${MINIMUM%.0}"
+    printf '**Install:** open Porto.dmg and drag Porto into Applications.\n\n'
+    printf '**Update:** Porto updates itself, or choose Check for Updates… from its menu.\n'
+} > "${OUT}/release-notes.md"
+
+if [[ "${NOTARIZE}" == 1 ]]; then
+    scripts/release-guard.sh "${OUT}"
+    echo "Prepared Porto ${PORTO_VERSION} (${PORTO_BUILD}) in ${OUT}. Publish it with ./publish.sh"
+else
+    echo "Prepared a test build of Porto ${PORTO_VERSION} (${PORTO_BUILD}) in ${OUT}. It can't be published."
+fi

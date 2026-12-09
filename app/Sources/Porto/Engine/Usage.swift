@@ -55,13 +55,12 @@ enum Usage {
         }
     }
 
-    /// Only release builds with an update feed report, to that feed's website.
+    /// Only release builds that name a website report, to that website.
     /// Local builds, `swift run` and snapshots never do.
     private static var endpoint: URL? {
         guard Bundle.main.bundleURL.pathExtension == "app",
               !CommandLine.arguments.contains(where: { $0.hasPrefix("--snapshot") }),
-              let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
-              let url = URL(string: feed), url.scheme == "https", let host = url.host else { return nil }
+              let website = AppInfo.website, website.scheme == "https", let host = website.host else { return nil }
         return URL(string: "https://\(host)/usage/")
     }
 

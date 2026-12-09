@@ -25,8 +25,17 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     }
 }
 
+/// Asks the Settings window for a pane from outside it, like the menu's
+/// Check for Updates… does.
+@MainActor
+final class SettingsRoute: ObservableObject {
+    static let shared = SettingsRoute()
+    @Published var pane: SettingsPane?
+}
+
 struct SettingsView: View {
     @ObservedObject var monitor: ServerMonitor
+    @ObservedObject private var route = SettingsRoute.shared
     @State private var pane: SettingsPane?
 
     init(monitor: ServerMonitor, initialPane: SettingsPane = .general) {
@@ -67,6 +76,14 @@ struct SettingsView: View {
         .toolbarBackground(Theme.windowBackground, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
         .frame(width: 740, height: 560)
+        .onAppear(perform: follow)
+        .onChange(of: route.pane) { _, _ in follow() }
+    }
+
+    private func follow() {
+        guard let asked = route.pane else { return }
+        pane = asked
+        route.pane = nil
     }
 }
 
@@ -533,20 +550,16 @@ private struct AboutPane: View {
                 if let reason = updater.unavailableReason {
                     Text(reason).foregroundStyle(Theme.text3)
                 } else {
-                    SettingsToggle(L10n.text("Automatically check for updates"),
-                           isOn: Binding(get: { updater.automaticallyChecksForUpdates }, set: updater.setAutomaticallyChecksForUpdates))
-                    SettingsToggle(isOn: Binding(get: { updater.automaticallyDownloadsUpdates }, set: updater.setAutomaticallyDownloadsUpdates)) {
+                    UpdateStatusRow(updater: updater)
+                    if let offer = updater.offer, !offer.notes.isEmpty {
+                        UpdateNotesRow(version: offer.version, notes: offer.notes)
+                    }
+                    SettingsToggle(L10n.text("Automatically check for updates"), isOn: $updater.automaticallyChecks)
+                    SettingsToggle(isOn: $updater.automaticallyDownloads) {
                         SettingLabel(L10n.text("Download and install updates automatically"),
                                      caption: L10n.text("Installs when you quit. Some updates may ask to restart the app."))
                     }
-                    .disabled(!updater.automaticallyChecksForUpdates)
-                }
-                HStack {
-                    Button(L10n.text("Check for Updates…"), action: updater.checkForUpdates).disabled(!updater.canCheckForUpdates)
-                    Spacer()
-                    if let date = updater.lastUpdateCheckDate {
-                        Text(L10n.format("Last checked %@", date.formatted(.dateTime.locale(L10n.locale)))).font(Theme.caption).foregroundStyle(Theme.text3)
-                    }
+                    .disabled(!updater.automaticallyChecks)
                 }
             }
             SettingsSection {

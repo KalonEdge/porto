@@ -3,6 +3,8 @@ import SwiftUI
 @main
 enum Main {
     @MainActor static func main() {
+        // Started by a quitting Porto to put an update in place: nothing else runs.
+        if CommandLine.arguments.count > 1, CommandLine.arguments[1] == UpdateInstaller.flag { UpdateInstaller.main(CommandLine.arguments) }
         // Run as `porto` (a symlink to this binary) or with --tui for the terminal UI.
         if TerminalCommand.isRequested { TerminalCommand.run() }
         PortoApp.main()
@@ -33,7 +35,7 @@ struct PortoApp: App {
             SnapshotRenderer.renderDMGBackground(directory: directory)
         }
         Preferences.applyAppearance()
-        _ = Updater.shared
+        Updater.shared.start()
         AlertCenter.shared.start(monitor: monitor)
         AutopilotController.shared.start(monitor: monitor)
         HotKey.shared.setEnabled(UserDefaults.standard.bool(forKey: Preferences.hotkey))
@@ -84,10 +86,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// Nothing Autopilot paused stays paused once Porto is gone.
+    /// Nothing Autopilot paused stays paused once Porto is gone, and an
+    /// update that is ready goes in now.
     @MainActor
     func applicationWillTerminate(_ notification: Notification) {
         AutopilotController.shared.resumeAll()
+        Updater.shared.willTerminate()
     }
 }
 

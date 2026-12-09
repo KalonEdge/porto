@@ -160,6 +160,17 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "autopilot-\(id.uuidString)", content: content, trigger: nil))
     }
 
+    /// A new version is ready or available. A click opens Settings on About.
+    func postUpdate(title: String, body: String) {
+        guard isAvailable else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.threadIdentifier = "update"
+        content.userInfo = ["update": true]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "update", content: content, trigger: nil))
+    }
+
     private func announceStartStop(_ servers: [Server]) {
         let ports = Set(servers.map(\.port))
         defer { knownPorts = ports }
@@ -208,9 +219,12 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
         let rootPid = info["rootPid"] as? Int
         let startedAt = info["startedAt"] as? Double
         let autopilot = (info["autopilot"] as? String).flatMap(UUID.init(uuidString:))
+        let update = info["update"] != nil
         let action = response.actionIdentifier
         Task { @MainActor in
-            if let autopilot {
+            if update {
+                Updater.shared.showInSettings()
+            } else if let autopilot {
                 AutopilotController.shared.handleNotification(action: action, id: autopilot)
             } else {
                 self.handle(action: action, port: port, rootPid: rootPid, startedAt: startedAt)

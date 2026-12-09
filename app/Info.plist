@@ -26,13 +26,7 @@
     <true/>
     <key>NSHumanReadableCopyright</key>
     <string>MIT License</string>
-    <key>SUEnableAutomaticChecks</key>
-    <true/>
-    <key>SUAutomaticallyUpdate</key>
-    <true/>
-    <key>SUVerifyUpdateBeforeExtraction</key>
-    <true/>
-    <key>SURequireSignedFeed</key>
-    <true/>
+    <key>PortoUpdateFeed</key>
+    <string>https://github.com/KalonEdge/porto/releases/latest/download/update.json</string>
 </dict>
 </plist>
