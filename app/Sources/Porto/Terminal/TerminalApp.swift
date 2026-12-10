@@ -417,7 +417,7 @@ final class TerminalApp {
     // MARK: - State
 
     private var visibleServers: [Server] {
-        isCleaning ? monitor.servers.filter { !$0.isProtected } : monitor.servers
+        isCleaning ? monitor.servers.filter { !$0.isProtected && !$0.restartsAutomatically } : monitor.servers
     }
 
     private func moveSelection(_ delta: Int) {
@@ -452,12 +452,27 @@ final class TerminalApp {
     }
 
     private func stop(_ server: Server) {
+        // Stopping its processes would only make its supervisor start it again.
+        if server.restartsAutomatically, let supervisor = server.supervisor {
+            let command = supervisor.job.map { LaunchdCommand.bootout($0.domain, $0.label).shell } ?? supervisor.pm2Command ?? ""
+            show(":\(server.port) restarts automatically (\(supervisor.name)). Stop it with: \(command)", isError: true)
+            return
+        }
         monitor.stop(server)
         if page == .detail(server.port) { page = .servers }
         show("Stopping \(server.project.name) :\(server.port)")
     }
 
     private func restart(_ server: Server) {
+        if server.restartsAutomatically, let supervisor = server.supervisor {
+            guard let job = supervisor.job, !job.domain.needsRoot else {
+                show(":\(server.port) is restarted by \(supervisor.name), not by Porto", isError: true)
+                return
+            }
+            monitor.restart(server)
+            show("Restarting :\(server.port) through launchd")
+            return
+        }
         guard server.launch != nil, server.cwdExists else {
             show("Can’t restart :\(server.port): its command or folder is gone", isError: true)
             return

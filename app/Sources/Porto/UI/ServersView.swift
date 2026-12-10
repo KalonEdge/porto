@@ -5,6 +5,8 @@ import SwiftUI
 struct ServersView: View {
     @ObservedObject var monitor: ServerMonitor
     let openServer: (Server) -> Void
+    /// Opens the page that stops a server's launchd job rather than its processes.
+    let stopManaged: (Server) -> Void
     let openSettings: () -> Void
 
     private let maxVisibleRows = 7
@@ -16,9 +18,11 @@ struct ServersView: View {
     @State private var selection: Set<Int>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(monitor: ServerMonitor, startCleaning: Bool = false, openServer: @escaping (Server) -> Void, openSettings: @escaping () -> Void) {
+    init(monitor: ServerMonitor, startCleaning: Bool = false, openServer: @escaping (Server) -> Void,
+         stopManaged: @escaping (Server) -> Void = { _ in }, openSettings: @escaping () -> Void) {
         self.monitor = monitor
         self.openServer = openServer
+        self.stopManaged = stopManaged
         self.openSettings = openSettings
         _isCleaning = State(initialValue: startCleaning)
         _selection = State(initialValue: startCleaning ? monitor.suggestedCleanUp : [])
@@ -45,9 +49,10 @@ struct ServersView: View {
         }
     }
 
-    /// Protected processes (databases) can't be stopped from Clean up, so they aren't listed there.
+    /// Protected processes (databases) can't be stopped from Clean up, so they
+    /// aren't listed there; nor are servers that would start straight back up.
     private var visibleServers: [Server] {
-        isCleaning ? monitor.servers.filter { !$0.isProtected } : monitor.servers
+        isCleaning ? monitor.servers.filter { !$0.isProtected && !$0.restartsAutomatically } : monitor.servers
     }
 
     private var selectedServers: [Server] { visibleServers.filter { selection.contains($0.port) } }
@@ -170,7 +175,12 @@ struct ServersView: View {
                           onHover: { hovering in
                               if hovering { hoveredRow = server.port } else if hoveredRow == server.port { hoveredRow = nil }
                           },
-                          open: { isCleaning ? toggle(server.port) : openServer(server) })
+                          open: { isCleaning ? toggle(server.port) : openServer(server) },
+                          stop: {
+                              guard !server.restartsAutomatically else { return stopManaged(server) }
+                              Usage.record(.stop)
+                              monitor.stop(server)
+                          })
             }
         }
         .padding(6)
@@ -325,6 +335,7 @@ struct ServerRow: View {
     var cleaning: CleaningState?
     var onHover: (Bool) -> Void = { _ in }
     let open: () -> Void
+    var stop: () -> Void = {}
     @State private var isHovered = false
     @ObservedObject private var autopilot = AutopilotController.shared
 
@@ -382,10 +393,8 @@ struct ServerRow: View {
                             autopilot.resume(port: server.port)
                             NSWorkspace.shared.open(server.url)
                         }
-                        IconButton(systemName: "stop.fill", tint: Theme.softRed, background: .clear, size: 26, symbolSize: 10, help: L10n.text("Stop")) {
-                            Usage.record(.stop)
-                            monitor.stop(server)
-                        }
+                        IconButton(systemName: "stop.fill", tint: Theme.softRed, background: .clear, size: 26, symbolSize: 10,
+                                   help: L10n.text("Stop"), action: stop)
                     }
                 } else {
                     // The port's own colour, amber once it needs attention.
@@ -430,6 +439,19 @@ struct ServerRow: View {
             }
             .font(Theme.captionMedium)
             .foregroundStyle(Theme.amber)
+        } else if server.restartsAutomatically, let supervisor = server.supervisor {
+            let text = L10n.format("Restarts automatically · %@", supervisor.name)
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 8, weight: .semibold))
+                // In a narrow row the mark stands for the words and the name stays whole.
+                ViewThatFits(in: .horizontal) {
+                    Text(text).lineLimit(1)
+                    Text(supervisor.name).lineLimit(1).truncationMode(.middle)
+                }
+                .help(text)
+            }
+            .font(Theme.caption)
+            .foregroundStyle(Theme.text2)
         } else {
             HStack(spacing: 5) {
                 if let agent = server.agent { AgentGlyph(kind: agent.kind, size: 10) }

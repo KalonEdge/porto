@@ -409,6 +409,7 @@ private struct AutopilotPane: View {
 
 private struct PortsPane: View {
     @ObservedObject var monitor: ServerMonitor
+    @ObservedObject private var launchd = LaunchdController.shared
     @State private var minPort = 3000
     @State private var maxPort = 65535
     @State private var processes: [String] = []
@@ -443,8 +444,18 @@ private struct PortsPane: View {
             } footer: {
                 PaneFooter(L10n.text("Only servers run by these processes show up."))
             }
+            if !launchd.stopped.isEmpty {
+                SettingsSection {
+                    ForEach(launchd.stopped) { job in StoppedJobRow(job: job, launchd: launchd) }
+                } header: {
+                    PaneHeader(L10n.text("Stopped by Porto"))
+                } footer: {
+                    PaneFooter(L10n.text("launchd jobs Porto stopped because their servers restart automatically. Start again loads a job as it was."))
+                }
+            }
         }
         .onAppear {
+            launchd.refresh()
             minPort = monitor.minPort
             maxPort = monitor.maxPort
             processes = monitor.allowlist.sorted()
@@ -456,6 +467,29 @@ private struct PortsPane: View {
         let low = max(1, min(minPort, maxPort))
         let high = min(65535, max(minPort, maxPort))
         if low != monitor.minPort || high != monitor.maxPort { monitor.setPortRange(min: low, max: high) }
+    }
+}
+
+/// A launchd job Porto stopped, and the way to bring it back.
+struct StoppedJobRow: View {
+    let job: StoppedJob
+    @ObservedObject var launchd: LaunchdController
+
+    var body: some View {
+        HStack {
+            SettingLabel(job.label, caption: caption)
+            Spacer()
+            Button(L10n.text("Start again")) { launchd.startAgain(job) }
+                .disabled(launchd.starting.contains(job.id))
+                .help(Launchd.startCommands(for: job).map(\.shell).joined(separator: " && "))
+        }
+    }
+
+    private var caption: String {
+        if let error = launchd.startErrors[job.id] { return error }
+        let server = job.port.map { port in [job.name, ":" + String(port)].compactMap { $0 }.joined(separator: " ") }
+        let lasts = job.disabled ? L10n.text("Won’t start at login") : L10n.text("Until you next log in")
+        return [server, L10n.time(job.stoppedAt), lasts].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

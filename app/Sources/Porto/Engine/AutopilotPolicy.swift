@@ -42,6 +42,8 @@ struct AutopilotServer: Equatable {
     /// When the coding agent that started it last wrote to its transcript.
     var transcriptModifiedAt: Date?
     var sharesTree = false
+    /// A launchd job or pm2 would start it again.
+    var restartsAutomatically = false
 }
 
 extension AutopilotServer {
@@ -51,7 +53,7 @@ extension AutopilotServer {
                   recentCPU: server.history.filter { now.timeIntervalSince($0.time) <= 120 }.map(\.cpu).max() ?? server.cpu,
                   connections: server.connections, lastRequestAt: server.lastRequestAt,
                   idleFor: now.timeIntervalSince(server.lastActive), transcriptModifiedAt: transcriptModifiedAt,
-                  sharesTree: !server.sharesTreeWith.isEmpty)
+                  sharesTree: !server.sharesTreeWith.isEmpty, restartsAutomatically: server.restartsAutomatically)
     }
 }
 
@@ -238,6 +240,12 @@ enum AutopilotPolicy {
         if let acted = state.lastActed[server.key], now.timeIntervalSince(acted) < cooldown { return false }
         // Under CPU pressure the busy one is the target, as long as nobody is using it.
         if verb == .stop, server.recentCPU >= busyCPU { return false }
+        // A supervised server comes straight back when stopped, so stopping it
+        // frees nothing and Autopilot would stop it again on every cooldown.
+        // Unloading its job is a decision for the person, not for Autopilot.
+        // Pausing is still fine: a stopped process hasn't exited, so nothing
+        // restarts it, and it runs again once the pressure eases.
+        if verb == .stop, server.restartsAutomatically { return false }
         return true
     }
 }

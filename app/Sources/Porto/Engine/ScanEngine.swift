@@ -64,6 +64,7 @@ final class ScanEngine: @unchecked Sendable {
 
     private let projects = ProjectResolver()
     private let agents = AgentSessionResolver()
+    private let supervisors = LaunchdResolver()
     private var cpuMeter = CPUMeter()
     /// Client endpoints connected to each server at the previous scan.
     private var previousClients: [String: Set<String>] = [:]
@@ -181,6 +182,13 @@ final class ScanEngine: @unchecked Sendable {
             // title, like the `sh -c "next dev -p 3000"` npm spawns.
             let launcher = tree.map(\.process).first { Self.hasIntactArguments(args(for: $0)) } ?? root
 
+            // What would start it again. Walking up to launchd is free; the resolver
+            // only shells out for a parent it hasn't seen that isn't an app.
+            var supervisor = Launchd.ancestors(of: root.pid, in: processes).flatMap { chain in
+                supervisors.supervisor(chain: chain, arguments: { self.args(for: $0) })
+            }
+            if case .pm2 = supervisor { supervisor = .pm2(process: environment["pm_id"] ?? environment["name"]) }
+
             let key = "\(port)-\(root.pid)"
             seenKeys.insert(key)
             let inbound = connections[port] ?? 0
@@ -224,7 +232,8 @@ final class ScanEngine: @unchecked Sendable {
                 kind: isAI ? .ai : .dev,
                 clientChurn: churn,
                 lastRequestAt: lastRequest[key],
-                isPaused: root.isStopped
+                isPaused: root.isStopped,
+                supervisor: supervisor
             ))
         }
         Self.markSharedTrees(&servers)
@@ -235,6 +244,7 @@ final class ScanEngine: @unchecked Sendable {
         lastRequest = lastRequest.filter { seenKeys.contains($0.key) }
         cpuMeter.prune(keeping: livePids)
         argsCache = argsCache.filter { processes[$0.key] != nil }
+        supervisors.prune(keeping: processes)
         return ScanResult(servers: servers, processes: processes)
     }
 

@@ -62,6 +62,26 @@ struct AutopilotPolicyTests {
         #expect(decide(snapshot([database], used: 50, cpu: 99)).isEmpty)
     }
 
+    /// Stopping a server launchd or pm2 keeps alive frees nothing: it's back
+    /// within seconds and would be stopped again on every cooldown. It can
+    /// still be paused, since a paused process hasn't exited.
+    @Test func neverStopsAServerThatRestartsAutomatically() {
+        var supervised = idle(5363, mb: 4000)
+        supervised.restartsAutomatically = true
+        #expect(decide(snapshot([supervised])).isEmpty)
+        #expect(decide(snapshot([supervised], used: 60, pressure: .critical)).isEmpty)
+        // The next candidate is stopped instead, however much smaller it is.
+        #expect(decide(snapshot([supervised, idle(3000, mb: 50)])) == [.stop(key(3000))])
+        let active = AutopilotPolicy.activeServers(in: snapshot([supervised]))
+        #expect(!AutopilotPolicy.passesGates(supervised, verb: .stop, active: active, state: AutopilotState(), settings: AutopilotSettings(), now: now))
+        #expect(AutopilotPolicy.passesGates(supervised, verb: .pause, active: active, state: AutopilotState(), settings: AutopilotSettings(), now: now))
+
+        // Under CPU pressure it's paused like any other hog.
+        supervised.cpu = 250
+        supervised.recentCPU = 250
+        #expect(decide(snapshot([supervised], used: 50, cpu: 99)) == [.pause(key(5363))])
+    }
+
     @Test func unloadsKalonModelsInsteadOfStoppingIt() {
         var kalon = idle(11434, mb: 9000)
         kalon.kind = .ai

@@ -55,6 +55,8 @@ enum Preferences {
     static let minPort = "ports.min"
     static let maxPort = "ports.max"
     static let allowlist = "ports.allowlist"
+    /// launchd jobs Porto stopped, so they can be started again.
+    static let launchdStopped = "launchd.stopped"
 
     // Remembered view state
     static let cpuShowsAll = "servers.cpuShowsAll"

@@ -95,7 +95,7 @@ enum ProcessControl {
         return ([executable] + args.dropFirst()).map(shellQuote).joined(separator: " ")
     }
 
-    private static func shellQuote(_ value: String) -> String {
+    static func shellQuote(_ value: String) -> String {
         let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_./:=@%+,"))
         if value.unicodeScalars.allSatisfy(safe.contains) { return value }
         return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -132,18 +132,27 @@ enum ProcessControl {
         return abs(snapshot.startTime.timeIntervalSince(startedAt)) < 1
     }
 
-    /// Whether nothing is accepting connections on the port any more.
-    private static func isPortFree(_ port: Int) -> Bool {
-        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard socket >= 0 else { return true }
+    /// Whether nothing is accepting connections on the port any more, on either loopback address.
+    static func isPortFree(_ port: Int) -> Bool {
+        var v4 = sockaddr_in()
+        v4.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        v4.sin_family = sa_family_t(AF_INET)
+        v4.sin_port = in_port_t(UInt16(port).bigEndian)
+        v4.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var v6 = sockaddr_in6()
+        v6.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        v6.sin6_family = sa_family_t(AF_INET6)
+        v6.sin6_port = in_port_t(UInt16(port).bigEndian)
+        v6.sin6_addr = in6addr_loopback
+        return !connects(AF_INET, to: &v4) && !connects(AF_INET6, to: &v6)
+    }
+
+    private static func connects<Address>(_ family: Int32, to address: inout Address) -> Bool {
+        let socket = Darwin.socket(family, SOCK_STREAM, 0)
+        guard socket >= 0 else { return false }
         defer { close(socket) }
-        var address = sockaddr_in()
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = in_port_t(UInt16(port).bigEndian)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        let result = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
-        }
-        return result != 0
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(socket, $0, socklen_t(MemoryLayout<Address>.size)) }
+        } == 0
     }
 }

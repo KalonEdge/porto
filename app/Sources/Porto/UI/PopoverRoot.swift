@@ -3,6 +3,8 @@ import SwiftUI
 enum PopoverRoute: Equatable {
     case servers
     case detail(port: Int)
+    /// Stop for a server that something would start again.
+    case managedStop(port: Int)
 }
 
 struct PopoverRoot: View {
@@ -11,6 +13,8 @@ struct PopoverRoot: View {
     /// Snapshot mode renders the Clean up state with this.
     var startCleaning = false
     @Environment(\.openWindow) private var openWindow
+    /// The server being stopped, kept because it leaves the list once it's gone.
+    @State private var stopping: Server?
     @State private var contentHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -20,14 +24,23 @@ struct PopoverRoot: View {
             case .servers:
                 ServersView(monitor: monitor, startCleaning: startCleaning,
                             openServer: { navigate(to: .detail(port: $0.port)) },
+                            stopManaged: { navigate(to: .managedStop(port: $0.port)) },
                             openSettings: openSettings)
                     .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
             case .detail(let port):
                 if let server = monitor.server(port: port) {
-                    ServerDetailView(server: server, monitor: monitor, back: { navigate(to: .servers) })
+                    ServerDetailView(server: server, monitor: monitor, back: { navigate(to: .servers) },
+                                     stopManaged: { navigate(to: .managedStop(port: $0.port)) })
                         .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 } else {
                     // The server went away while its page was open.
+                    Color.clear.frame(height: 1).onAppear { navigate(to: .servers) }
+                }
+            case .managedStop(let port):
+                if let server = stopping, server.port == port {
+                    ManagedStopView(server: server, monitor: monitor, back: { navigate(to: .servers) })
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                } else {
                     Color.clear.frame(height: 1).onAppear { navigate(to: .servers) }
                 }
             }
@@ -48,6 +61,7 @@ struct PopoverRoot: View {
         guard let pending = monitor.pendingRoute else { return }
         monitor.pendingRoute = nil
         if case .detail(let port) = pending { AutopilotController.shared.resume(port: port) }
+        if case .managedStop(let port) = pending { stopping = monitor.server(port: port) }
         route = pending
     }
 
@@ -57,6 +71,7 @@ struct PopoverRoot: View {
             // Opening a server Autopilot paused brings it back.
             AutopilotController.shared.resume(port: port)
         }
+        if case .managedStop(let port) = next { stopping = monitor.server(port: port) }
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : Theme.Motion.state) { route = next }
     }
 

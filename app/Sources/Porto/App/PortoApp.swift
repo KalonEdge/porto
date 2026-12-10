@@ -38,6 +38,7 @@ struct PortoApp: App {
         Updater.shared.start()
         AlertCenter.shared.start(monitor: monitor)
         AutopilotController.shared.start(monitor: monitor)
+        LaunchdController.shared.monitor = monitor
         HotKey.shared.setEnabled(UserDefaults.standard.bool(forKey: Preferences.hotkey))
         monitor.start()
         Usage.start()

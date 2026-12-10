@@ -245,7 +245,13 @@ final class AlertCenter: NSObject, UNUserNotificationCenterDelegate {
             if let server = monitor.server(port: port), Self.matches(server, rootPid: rootPid, startedAt: startedAt),
                ProcessControl.isSameProcess(server.rootPid, startedAt: server.startedAt) {
                 Usage.record(.stop)
-                monitor.stop(server)
+                if server.restartsAutomatically {
+                    // Its launchd job has to go, and that needs the confirmation.
+                    monitor.pendingRoute = .managedStop(port: port)
+                    StatusItemOpener.open()
+                } else {
+                    monitor.stop(server)
+                }
             }
         case Action.snooze:
             let minutes = UserDefaults.standard.integer(forKey: Preferences.snoozeMinutes)

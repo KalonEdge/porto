@@ -119,10 +119,15 @@ struct Server: Identifiable {
     var lastRequestAt: Date?
     /// Its root process is stopped (SIGSTOP).
     var isPaused = false
+    /// What started it and would start it again: a launchd job, pm2 or Docker.
+    var supervisor: Supervisor?
 
     var id: Int { port }
     var key: ServerKey { ServerKey(port: port, rootPid: rootPid, startedAt: startedAt) }
     var url: URL { URL(string: "http://localhost:\(port)")! }
+
+    /// Stopping its processes does nothing lasting: its supervisor has to be told.
+    var restartsAutomatically: Bool { supervisor?.restartsAutomatically ?? false }
 
     var uptime: TimeInterval? { startedAt.map { Date().timeIntervalSince($0) } }
     var idleFor: TimeInterval { Date().timeIntervalSince(lastActive) }

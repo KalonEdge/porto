@@ -48,6 +48,23 @@ enum SnapshotRenderer {
                          to: output.appendingPathComponent("onboarding-\(step.rawValue + 1).png"))
         }
 
+        // Supervised servers are rare, so their pages are drawn from a sample too.
+        let supervised = supervisedSample
+        for (name, view) in [("managed-stop", AnyView(ManagedStopView(server: supervised, monitor: monitor, refreshesGroup: false, back: {}))),
+                             ("managed-row", AnyView(ServerRow(server: supervised, monitor: monitor, open: {}).padding(6))),
+                             ("managed-detail", AnyView(ServerDetailView(server: supervised, monitor: monitor, back: {})))] {
+            let page = view.font(Theme.body)
+                .frame(width: Theme.popoverWidth)
+                .background(Theme.popoverBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(20)
+                .background(Theme.snapshotBackground)
+                .environment(\.colorScheme, scheme)
+            renderWindow(page, size: NSHostingView(rootView: page).fittingSize, to: output.appendingPathComponent("\(name).png"))
+        }
+        renderWindow(stoppedJobsSample.environment(\.colorScheme, scheme), size: CGSize(width: 540, height: 220),
+                     to: output.appendingPathComponent("settings-stopped-by-porto.png"))
+
         // Autopilot's log is empty unless it has acted, so draw its rows from samples.
         renderWindow(autopilotLogSample.environment(\.colorScheme, scheme), size: CGSize(width: 540, height: 260),
                      to: output.appendingPathComponent("settings-autopilot-log.png"))
@@ -63,6 +80,41 @@ enum SnapshotRenderer {
         }
         print("apps: " + monitor.otherApps.prefix(8).map { "\($0.name) \(Format.bytesString($0.memory))" }.joined(separator: ", "))
         exit(0)
+    }
+
+    private static var supervisedSample: Server {
+        let domain = LaunchdDomain.gui(getuid())
+        let agents = NSHomeDirectory() + "/Library/LaunchAgents/"
+        func job(_ name: String) -> LaunchdJob {
+            LaunchdJob(label: "com.example.dev.\(name)", domain: domain, plistPath: agents + "com.example.dev.\(name).plist", keepAlive: true,
+                       runAtLoad: true, throttleInterval: 5, program: "/bin/sh /Users/me/stack/\(name).sh")
+        }
+        let now = Date()
+        return Server(port: 5363, pid: 2, rootPid: 2, processName: "node", addresses: ["*"], cwd: NSHomeDirectory(), cwdExists: true,
+                      command: "next dev -p 5363", launch: nil, launchDirectory: nil, startedAt: now.addingTimeInterval(-5400),
+                      project: ProjectInfo(name: "storefront", framework: "Next.js"), conductorWorkspace: nil, agent: nil,
+                      processes: [ServerProcess(pid: 2, name: "next dev -p 5363", depth: 0, memory: 412 * 1_048_576)],
+                      processStarts: [:], memory: 412 * 1_048_576, cpu: 1.2, connections: 0,
+                      history: (0..<30).map { Sample(time: now.addingTimeInterval(Double($0 - 30) * 20), memory: UInt64(380 + $0) * 1_048_576, cpu: 1) },
+                      lastActive: now, isProtected: false,
+                      supervisor: .launchd(job: job("web"), siblings: [job("guard"), job("postgres"), job("valkey")]))
+    }
+
+    private static var stoppedJobsSample: some View {
+        let job = LaunchdJob(label: "com.example.dev.web", domain: .gui(getuid()), plistPath: "/tmp/com.example.dev.web.plist")
+        let guardJob = LaunchdJob(label: "com.example.dev.guard", domain: .gui(getuid()), plistPath: "/tmp/com.example.dev.guard.plist")
+        let jobs = [StoppedJob(job: guardJob, disabled: true, stoppedAt: Date().addingTimeInterval(-600), port: 5363, name: "storefront"),
+                    StoppedJob(job: job, disabled: false, stoppedAt: Date().addingTimeInterval(-600), port: 5363, name: "storefront")]
+        return SettingsPage {
+            SettingsSection {
+                ForEach(jobs) { StoppedJobRow(job: $0, launchd: LaunchdController.shared) }
+            } header: {
+                PaneHeader(L10n.text("Stopped by Porto"))
+            } footer: {
+                PaneFooter(L10n.text("launchd jobs Porto stopped because their servers restart automatically. Start again loads a job as it was."))
+            }
+        }
+        .font(Theme.body)
     }
 
     private static var autopilotLogSample: some View {
@@ -92,6 +144,10 @@ enum SnapshotRenderer {
         case .detail(let port):
             if let server = monitor.server(port: port) {
                 ServerDetailView(server: server, monitor: monitor, back: {})
+            }
+        case .managedStop(let port):
+            if let server = monitor.server(port: port) {
+                ManagedStopView(server: server, monitor: monitor, back: {})
             }
         }
     }

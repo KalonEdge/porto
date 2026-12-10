@@ -6,12 +6,14 @@ struct ServerDetailView: View {
     @ObservedObject var monitor: ServerMonitor
     @ObservedObject var github: GitHubLookup
     let back: () -> Void
+    let stopManaged: (Server) -> Void
 
-    init(server: Server, monitor: ServerMonitor, back: @escaping () -> Void) {
+    init(server: Server, monitor: ServerMonitor, back: @escaping () -> Void, stopManaged: @escaping (Server) -> Void = { _ in }) {
         self.server = server
         self.monitor = monitor
         self.github = monitor.github
         self.back = back
+        self.stopManaged = stopManaged
     }
 
     @AppStorage(Preferences.infoExpanded) private var infoExpanded = false
@@ -55,12 +57,16 @@ struct ServerDetailView: View {
                     Usage.record(.restart)
                     monitor.restart(server)
                 }
-                .disabled(server.launch == nil || !server.cwdExists || server.kind == .ai)
+                .disabled(!canRestart)
                 IconButton(systemName: "stop.fill", tint: Theme.softRed, background: Theme.red.opacity(0.12), symbolSize: 10,
                            help: L10n.format("Stop %d processes", server.processes.count)) {
-                    Usage.record(.stop)
-                    monitor.stop(server)
-                    back()
+                    if server.restartsAutomatically {
+                        stopManaged(server)
+                    } else {
+                        Usage.record(.stop)
+                        monitor.stop(server)
+                        back()
+                    }
                 }
             }
             .padding(.leading, -8)
@@ -96,7 +102,17 @@ struct ServerDetailView: View {
         }
     }
 
+    /// A supervised server is restarted by its supervisor: launchd for the
+    /// user's own jobs, by hand for daemons and pm2.
+    private var canRestart: Bool {
+        if server.restartsAutomatically { return server.supervisor?.job.map { !$0.domain.needsRoot } ?? false }
+        return server.launch != nil && server.cwdExists && server.kind != .ai
+    }
+
     private var restartHelp: String {
+        if server.restartsAutomatically, let job = server.supervisor?.job {
+            return job.domain.needsRoot ? LaunchdCommand.kickstart(job.domain, job.label).shell : L10n.text("Restart through launchd")
+        }
         if let agent = server.agent { return L10n.format("Restart. It will run outside the %@ session.", agent.kind.rawValue) }
         return L10n.text("Restart with the same command")
     }
@@ -136,6 +152,10 @@ struct ServerDetailView: View {
         if let agent = server.agent {
             rows.append(InfoRow(label: L10n.text("Session"), tooltip: agent.title) { SessionValue(session: agent, server: server) })
         }
+        if let supervisor = server.supervisor {
+            let text = server.restartsAutomatically ? L10n.format("Restarts automatically · %@", supervisor.name) : supervisor.name
+            rows.append(InfoRow(label: supervisorLabel(supervisor), tooltip: text) { Text(text).font(Theme.body).foregroundStyle(Theme.text1) })
+        }
         if let branch = server.project.branch {
             rows.append(InfoRow(label: L10n.text("Branch"), tooltip: branch) { Text(branch).font(Theme.body).foregroundStyle(Theme.text1) })
         }
@@ -149,7 +169,17 @@ struct ServerDetailView: View {
     /// isn't repeated under "more".
     private var primaryShowsFolder: Bool {
         let rows = (server.kind == .ai && kalon != nil ? 1 : 0) + (server.agent != nil ? 1 : 0) + (server.project.branch != nil ? 1 : 0)
+            + (server.supervisor != nil ? 1 : 0)
         return rows < 2 && server.shortFolder != nil
+    }
+
+    /// Supervisors go by their own names in every language.
+    private func supervisorLabel(_ supervisor: Supervisor) -> String {
+        switch supervisor {
+        case .launchd(let job, _): return job.isHomebrew ? "Homebrew" : "launchd"
+        case .pm2: return "pm2"
+        case .docker: return "Docker"
+        }
     }
 
     private var secondaryRows: [InfoRow] {
@@ -161,6 +191,18 @@ struct ServerDetailView: View {
         }
         if !primaryShowsFolder, server.agent != nil || server.project.branch != nil, let folder = server.shortFolder {
             rows.append(InfoRow(label: L10n.text("Folder"), tooltip: server.cwd) { Text(folder).font(Theme.mono).foregroundStyle(Theme.text2) })
+        }
+        if let job = server.supervisor?.job {
+            let siblings = server.supervisor?.siblings.map(\.label) ?? []
+            if !siblings.isEmpty {
+                let text = siblings.joined(separator: " · ")
+                rows.append(InfoRow(label: L10n.text("Same group"), tooltip: text) { Text(text).font(Theme.mono).foregroundStyle(Theme.text2) })
+            }
+            if let plist = job.plistPath {
+                rows.append(InfoRow(label: "Plist", tooltip: plist) {
+                    Text((plist as NSString).abbreviatingWithTildeInPath).font(Theme.mono).foregroundStyle(Theme.text2)
+                })
+            }
         }
         if let framework = server.project.framework {
             rows.append(InfoRow(label: L10n.text("Framework"), tooltip: framework) { Text(framework).font(Theme.body).foregroundStyle(Theme.text2) })

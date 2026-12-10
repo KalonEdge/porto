@@ -132,6 +132,7 @@ final class ServerMonitor: ObservableObject {
             AlertCenter.shared.evaluate(result, threshold: alertThreshold)
             handleCleanUp()
             AutopilotController.shared.evaluate(result, memory: memory, pressure: pressure, cpu: cpu)
+            LaunchdController.shared.observe(result)
         }
         // Keep previews and pull requests roughly fresh (a no-op when both are off).
         result.forEach { github.refresh($0, maxAge: 300) }
@@ -181,7 +182,8 @@ final class ServerMonitor: ObservableObject {
     /// quiet: no connections, no recent CPU, nothing for ten minutes.
     nonisolated static func cleanUpReason(for server: Server, deletedWorktree: Bool, idleThreshold: TimeInterval,
                               longRunningThreshold: TimeInterval) -> CleanUpReason? {
-        guard !server.isProtected else { return nil }
+        // Stopping a supervised server only makes it start again.
+        guard !server.isProtected, !server.restartsAutomatically else { return nil }
         let isInactive = server.connections == 0 && server.cpu < 2 && server.idleFor >= 10 * 60
         if !server.cwdExists { return deletedWorktree && isInactive ? .worktreeDeleted : nil }
         if server.idleFor >= idleThreshold { return .idle(server.idleFor) }
@@ -232,7 +234,13 @@ final class ServerMonitor: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.scan() }
     }
 
+    /// A supervised server is restarted by its supervisor; starting it here as
+    /// well would leave two copies fighting over the port.
     func restart(_ server: Server) {
+        if server.restartsAutomatically {
+            if let job = server.supervisor?.job { LaunchdController.shared.restart(server, job: job, showsResult: false) }
+            return
+        }
         ProcessControl.restart(server) { [weak self] _ in self?.scan() }
     }
 
