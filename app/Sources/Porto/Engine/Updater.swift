@@ -104,12 +104,17 @@ final class Updater: ObservableObject {
     /// Where Porto runs from, if it can replace itself there. Not when macOS
     /// runs it from a randomised read-only copy (opened straight from
     /// Downloads), from the disk image, from a folder this user can't write
-    /// to, or on a volume that can't exchange two folders in one step.
+    /// to, from an app another user owns, or on a volume that can't exchange
+    /// two folders in one step. A notarized app reports itself as not
+    /// writable (macOS protects app bundles), yet its own installer, signed
+    /// by the same team, may still exchange it; so ownership is asked, not
+    /// write access to the bundle.
     var installLocation: URL? {
         let app = Bundle.main.bundleURL.resolvingSymlinksInPath()
+        let owner = (try? FileManager.default.attributesOfItem(atPath: app.path))?[.ownerAccountID] as? NSNumber
         guard app.pathExtension == "app", !app.path.contains("/AppTranslocation/"),
               FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path),
-              FileManager.default.isWritableFile(atPath: app.path),
+              owner?.uint32Value == getuid() || FileManager.default.isWritableFile(atPath: app.path),
               let volume = try? app.resourceValues(forKeys: [.volumeIsReadOnlyKey, .volumeSupportsSwapRenamingKey]),
               volume.volumeIsReadOnly != true, volume.volumeSupportsSwapRenaming == true else { return nil }
         return app
