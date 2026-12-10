@@ -5,6 +5,17 @@ Settings → About shows before that update is installed, and the text of its
 GitHub release (`scripts/update-notes.py`). Write for the person using Porto:
 a `###` heading or two, and one `- ` line per change.
 
+## 1.2.0
+
+### New
+- Stop servers that macOS services keep restarting, such as LaunchAgents and Homebrew services
+- Choose to stop a service until you next log in, or keep it from starting at login
+- Start again any service Porto stopped, from Settings → Ports & processes
+
+### Improved
+- Porto confirms a port stays free before it reports a server as stopped
+- Autopilot and Clean up leave servers that restart automatically alone
+
 ## 1.1.0
 
 ### New
