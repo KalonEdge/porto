@@ -78,14 +78,14 @@ struct ManagedStopView: View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             if let job {
                 if job.domain.needsRoot {
-                    explanation(L10n.text("A system daemon starts this server again whenever it stops. Porto never asks for your password, so stop it yourself in a terminal:"))
+                    explanation(L10n.text("A system service keeps this server running. Stop it in Terminal:"))
                     CommandBox(command: LaunchdCommand.bootout(job.domain, job.label).shell)
                 } else {
-                    explanation(L10n.text("launchd starts this server again whenever it stops, so Porto stops its job instead of its processes."))
+                    explanation(L10n.text("A macOS service keeps this server running. Porto stops the service instead."))
                     jobs(job)
                 }
             } else if let command = server.supervisor?.pm2Command {
-                explanation(L10n.text("pm2 starts this server again whenever it stops. Stop it with pm2 in a terminal:"))
+                explanation(L10n.text("pm2 keeps this server running. Stop it in Terminal:"))
                 CommandBox(command: command)
             }
         }
@@ -101,7 +101,7 @@ struct ManagedStopView: View {
 
     private func jobs(_ job: LaunchdJob) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            Eyebrow(L10n.text("Jobs to stop"))
+            Eyebrow(L10n.text("Services to stop"))
             VStack(spacing: 0) {
                 ForEach(Launchd.stopOrder(job: job, siblings: siblings)) { entry in
                     jobRow(entry, isMain: entry.id == job.id)
@@ -226,13 +226,13 @@ struct ManagedStopView: View {
         case .stopping: return L10n.format("Stopping %@…", job.label)
         case .verifying(let seconds): return L10n.format("Checking that port %@ stays free for %d seconds…", port, seconds)
         case .restarting: return L10n.format("Restarting %@…", job.label)
-        case .restarted: return L10n.format("launchd restarted %@.", job.label)
+        case .restarted: return L10n.format("Restarted %@.", job.label)
         case .finished(.stayedFree(let seconds)): return L10n.format("Stopped. Port %@ stayed free for %d seconds.", port, seconds)
         case .finished(.cameBack(_, _, let label?)): return L10n.format("Port %@ is in use again: %@ started it.", port, label)
         case .finished(.cameBack(let process?, let pid?, _)): return L10n.format("Port %@ is in use again by %@ (pid %@).", port, process, String(pid))
         case .finished(.cameBack): return L10n.format("Port %@ is in use again.", port)
         case .finished(.stillRunning): return L10n.format("Port %@ is still in use: the server didn’t stop.", port)
-        case .failed(let output): return output.isEmpty ? L10n.text("launchctl couldn’t do that.") : output
+        case .failed(let output): return output.isEmpty ? L10n.text("macOS couldn’t do that.") : output
         }
     }
 

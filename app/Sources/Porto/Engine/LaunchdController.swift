@@ -130,7 +130,7 @@ final class LaunchdController: ObservableObject {
                 MainActor.assumeIsolated {
                     self.starting.remove(job.id)
                     if let failure {
-                        self.startErrors[job.id] = failure.output.isEmpty ? L10n.text("Its plist is missing.") : failure.output
+                        self.startErrors[job.id] = failure.output.isEmpty ? L10n.text("Its service file is missing.") : failure.output
                     }
                     self.stopped = stopped
                     self.monitor?.scan()

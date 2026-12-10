@@ -111,7 +111,7 @@ enum SnapshotRenderer {
             } header: {
                 PaneHeader(L10n.text("Stopped by Porto"))
             } footer: {
-                PaneFooter(L10n.text("launchd jobs Porto stopped because their servers restart automatically. Start again loads a job as it was."))
+                PaneFooter(L10n.text("Services Porto stopped. Start again restores them."))
             }
         }
         .font(Theme.body)

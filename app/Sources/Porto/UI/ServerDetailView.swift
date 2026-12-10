@@ -111,7 +111,7 @@ struct ServerDetailView: View {
 
     private var restartHelp: String {
         if server.restartsAutomatically, let job = server.supervisor?.job {
-            return job.domain.needsRoot ? LaunchdCommand.kickstart(job.domain, job.label).shell : L10n.text("Restart through launchd")
+            return job.domain.needsRoot ? LaunchdCommand.kickstart(job.domain, job.label).shell : L10n.text("Restart service")
         }
         if let agent = server.agent { return L10n.format("Restart. It will run outside the %@ session.", agent.kind.rawValue) }
         return L10n.text("Restart with the same command")
@@ -176,7 +176,7 @@ struct ServerDetailView: View {
     /// Supervisors go by their own names in every language.
     private func supervisorLabel(_ supervisor: Supervisor) -> String {
         switch supervisor {
-        case .launchd(let job, _): return job.isHomebrew ? "Homebrew" : "launchd"
+        case .launchd(let job, _): return job.isHomebrew ? "Homebrew" : L10n.text("Service")
         case .pm2: return "pm2"
         case .docker: return "Docker"
         }
